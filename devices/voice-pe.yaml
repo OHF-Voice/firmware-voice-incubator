@@ -75,6 +75,10 @@ substitutions:
   mute_switch_off_sound_file: https://github.com/esphome/home-assistant-voice-pe/raw/26.9.0/sounds/mute_switch_off.flac
   jack_connected_sound_file: https://github.com/esphome/home-assistant-voice-pe/raw/26.9.0/sounds/jack_connected.flac
   jack_disconnected_sound_file: https://github.com/esphome/home-assistant-voice-pe/raw/26.9.0/sounds/jack_disconnected.flac
+  # The XMOS firmware voice_kit installs (see voice_kit below).
+  xmos_firmware_url: https://github.com/OHF-Voice/firmware-voice-incubator/releases/download/xmos-1.3.121/ffva_v1.3.121_upgrade.bin
+  xmos_firmware_version: "1.3.121"
+  xmos_firmware_md5: 9f863cecbacf8e009223a62c407e3acc
 
 esphome:
   name: ${name}
@@ -518,12 +522,13 @@ external_components:
       type: local
       path: components
     components: [voice_incubator]
+  # voice_kit as in esphome/home-assistant-voice-pe#682 (its dev, plus the AEC
+  # reference following the DAC), until that is merged.
   - source:
       type: git
       url: https://github.com/esphome/home-assistant-voice-pe
-      ref: dev
+      ref: 72ad8f104e0c8c4a9e40de72f7bbb8632005a30e
     components: [voice_kit]
-    refresh: 0s
 
 # The app finds the device here and opens the control connection
 # (PROTOCOL.md). Also under the name apps from before the rename browse for,
@@ -558,10 +563,18 @@ voice_kit:
   # the wake word models now run on and the second recording.
   channel_0_stage: AGC
   channel_1_stage: AEC
+  # The AEC reference follows the DAC's volume and mute, which the DAC applies
+  # after the XMOS taps it: the echo canceller no longer starts over at every
+  # volume change, when the satellite's own "stop" could end what it says.
+  audio_dac: aic3204_dac
+  # 1.3.1 with two fixes not yet in a release, built together as 1.3.121:
+  # the AEC reference gain above (esphome/voice-kit-xmos-firmware#13), and the
+  # AGC held while the speaker plays and on loud sounds that aren't voice, so
+  # neither leaves the call's channel turned down (#14).
   firmware:
-    url: https://github.com/esphome/voice-kit-xmos-firmware/releases/download/v1.3.1/ffva_v1.3.1_upgrade.bin
-    version: "1.3.1"
-    md5: 964635c5bf125529dab14a2472a15401
+    url: ${xmos_firmware_url}
+    version: ${xmos_firmware_version}
+    md5: ${xmos_firmware_md5}
 
 audio_dac:
   - platform: aic3204
