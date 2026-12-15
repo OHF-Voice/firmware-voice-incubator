@@ -104,6 +104,11 @@ class VoiceIncubator : public Component {
   void set_aec_lead_samples(int32_t samples) { this->aec_lead_samples_ = samples; }
   void set_feature_step_size(uint8_t step_ms) { this->wake_detector_.set_feature_step_size(step_ms); }
   void set_wake_task_stack_in_psram(bool in_psram) { this->wake_detector_.set_task_stack_in_psram(in_psram); }
+  /// What the satellite itself plays (a loopback speaker's microphone, at
+  /// 16 kHz): "stop" said there doesn't count when the microphone hears it.
+  void set_playback_rejection(microphone::MicrophoneSource *source, uint32_t window_ms) {
+    this->wake_detector_.set_playback_rejection(source, window_ms);
+  }
   void set_speaker(speaker::Speaker *spk) { this->speaker_ = spk; }
   void set_port(uint16_t port) { this->port_ = port; }
   void set_preroll_ms(uint32_t ms) { this->preroll_ms_ = ms; }

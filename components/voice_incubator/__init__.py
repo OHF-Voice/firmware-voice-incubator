@@ -44,6 +44,8 @@ CONF_AEC_MICROPHONE = "aec_microphone"
 CONF_MODEL = "model"
 CONF_AEC_LEAD = "aec_lead"
 CONF_WAKE_MICROPHONE = "wake_microphone"
+CONF_PLAYBACK_REJECTION = "playback_rejection"
+CONF_WINDOW = "window"
 
 # The only format the prototype speaks on the wire.
 SAMPLE_RATE = 16000
@@ -104,6 +106,25 @@ CONFIG_SCHEMA = cv.Schema(
         # rejects a model whose manifest disagrees.
         cv.Optional(CONF_FEATURE_STEP_SIZE, default=10): cv.int_range(min=5, max=30),
         cv.Optional(CONF_TASK_STACK_IN_PSRAM, default=False): cv.boolean,
+        # What the satellite itself plays, as a microphone (a loopback
+        # speaker's, resampled to 16 kHz): while "stop" is armed, it runs there
+        # too, and "stop" heard by the microphone is ignored when the playback
+        # said it in the `window` before. The echo canceller doesn't remove all
+        # of a reply's own "stop" (esphome/esphome#24359).
+        cv.Optional(CONF_PLAYBACK_REJECTION): cv.Schema(
+            {
+                cv.Required(CONF_MICROPHONE): microphone.microphone_source_schema(
+                    min_bits_per_sample=16,
+                    max_bits_per_sample=16,
+                    min_channels=1,
+                    max_channels=1,
+                ),
+                cv.Optional(CONF_WINDOW, default="250ms"): cv.All(
+                    cv.positive_time_period_milliseconds,
+                    cv.Range(max=cv.TimePeriod(milliseconds=1000)),
+                ),
+            }
+        ),
         cv.Required(CONF_SPEAKER): cv.use_id(speaker.Speaker),
         cv.Optional(CONF_PORT, default=6055): cv.port,
         # Audio kept before the wake word fires, replayed at the head of the call.
@@ -156,6 +177,16 @@ FINAL_VALIDATE_SCHEMA = cv.All(
             cv.Optional(CONF_AEC_MICROPHONE): microphone.final_validate_microphone_source_schema(
                 "voice_incubator", sample_rate=SAMPLE_RATE
             ),
+            cv.Optional(CONF_PLAYBACK_REJECTION): cv.Schema(
+                {
+                    cv.Required(
+                        CONF_MICROPHONE
+                    ): microphone.final_validate_microphone_source_schema(
+                        "voice_incubator playback", sample_rate=SAMPLE_RATE
+                    ),
+                },
+                extra=cv.ALLOW_EXTRA,
+            ),
         },
         extra=cv.ALLOW_EXTRA,
     ),
@@ -187,6 +218,17 @@ async def to_code(config):
     if CONF_AEC_LEAD in config:
         cg.add(var.set_aec_lead_samples(round(config[CONF_AEC_LEAD].total_microseconds * SAMPLE_RATE / 1_000_000)))
     cg.add(var.set_feature_step_size(config[CONF_FEATURE_STEP_SIZE]))
+    if rejection := config.get(CONF_PLAYBACK_REJECTION):
+        # Started only while "stop" runs.
+        playback_source = await microphone.microphone_source_to_code(
+            rejection[CONF_MICROPHONE], passive=False
+        )
+        cg.add(
+            var.set_playback_rejection(
+                playback_source,
+                rejection[CONF_WINDOW].total_milliseconds,
+            )
+        )
 
     if config[CONF_TASK_STACK_IN_PSRAM]:
         cg.add(var.set_wake_task_stack_in_psram(True))

@@ -521,7 +521,8 @@ external_components:
   - source:
       type: local
       path: components
-    components: [voice_incubator]
+    # loopback: esphome/esphome#24359's speaker, until an ESPHome release has it.
+    components: [voice_incubator, loopback]
   # voice_kit as in esphome/home-assistant-voice-pe#682 (its dev, plus the AEC
   # reference following the DAC), until that is merged.
   - source:
@@ -604,6 +605,13 @@ microphone:
     i2s_mode: secondary
     i2s_audio_id: i2s_input
     channel: stereo
+  # What the satellite itself plays (loopback_speaker), for the wake word
+  # models' 16 kHz: "stop" said there isn't taken from the microphone
+  # (voice_incubator's playback_rejection).
+  - platform: resampler
+    id: playback_mic_16k
+    microphone: playback_mic
+    sample_rate: 16000
 
 speaker:
   - platform: i2s_audio
@@ -619,11 +627,21 @@ speaker:
     buffer_duration: 100ms
     audio_dac: aic3204_dac
 
+  # Passes everything to the I2S speaker unchanged, and publishes it again as a
+  # mono microphone, each frame timed by when the DAC played it: the reply's
+  # own "stop", told apart from a person's.
+  - platform: loopback
+    id: loopback_speaker
+    output_speaker: i2s_audio_speaker
+    sample_rate: 48000
+    microphone:
+      id: playback_mic
+
   # The mixer converts mono to the stereo the I2S output expects; the resampler
   # only changes sample rate and bit depth, never the channel count.
   - platform: mixer
     id: mixing_speaker
-    output_speaker: i2s_audio_speaker
+    output_speaker: loopback_speaker
     num_channels: 2
     task_stack_in_psram: true
     source_speakers:
@@ -1062,6 +1080,15 @@ voice_incubator:
     microphone: i2s_mics
     channels: 1
     gain_factor: 16
+  # The echo canceller leaves enough of a loud reply's own "stop" to end it
+  # (12 of 40 announcements with the AEC fixes alone, esphome/esphome#24359),
+  # and a ringing timer's announcement to stop its own timer. While "stop" is
+  # armed it also runs on what the speaker plays, and a "stop" the playback
+  # said in the 250 ms before doesn't count (the microphone heard one 90 ms
+  # after). A "stop" in music playing under the reply is ignored too.
+  playback_rejection:
+    microphone: playback_mic_16k
+    window: 250ms
   speaker: call_speaker
   port: 6055
   preroll: 1.5s

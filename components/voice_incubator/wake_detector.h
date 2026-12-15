@@ -88,7 +88,12 @@ struct ModelStream {
   bool setup(const MixedNetBlob &parsed, uint8_t sliding_window_size);
   void feed(const int8_t *features, uint8_t input_frames, uint8_t cutoff, uint8_t window);
   bool detected(uint8_t cutoff, uint8_t window);
+  /// The window's mean is over the cutoff, with no wait after a reset: for the
+  /// playback, whose matches never answer anything.
+  bool above(uint8_t cutoff) const;
   void reset_probabilities();
+  /// Starts the stream over, as after a gap in its audio.
+  void restart();
   /// The window's mean and highest probability, as a detection reports them.
   void summarize(uint8_t *average, uint8_t *max) const;
 };
@@ -105,6 +110,9 @@ struct WakeModel {
   MixedNetBlob parsed;
   /// On the wake microphone.
   ModelStream stream;
+  /// "Stop" only, with playback rejection: the same model on what the
+  /// satellite itself plays (WakeDetector::set_playback_rejection).
+  std::unique_ptr<ModelStream> playback;
   /// Fed and asked; off for "stop" while it is not armed.
   bool enabled{true};
 
@@ -134,6 +142,15 @@ class WakeDetector {
   microphone::MicrophoneSource *microphone_source() const { return this->mic_source_; }
   void set_feature_step_size(uint8_t step_ms) { this->feature_step_size_ = step_ms; }
   void set_task_stack_in_psram(bool in_psram) { this->task_stack_in_psram_ = in_psram; }
+  /// What the satellite itself plays, as a 16 kHz microphone (a loopback
+  /// speaker's, resampled). While "stop" is armed, a second instance of it runs
+  /// there, and "stop" heard by the microphone is ignored when the playback
+  /// said it in the ``window_ms`` before: the echo canceller doesn't remove all
+  /// of a reply's own "stop".
+  void set_playback_rejection(microphone::MicrophoneSource *source, uint32_t window_ms) {
+    this->playback_source_ = source;
+    this->playback_window_us_ = static_cast<int64_t>(window_ms) * 1000;
+  }
 
   bool setup();
 
@@ -178,8 +195,56 @@ class WakeDetector {
   void read_stream_(StreamInput &input, TickType_t wait);
   bool generate_features_(struct FrontendState *frontend, const int16_t *audio, size_t samples_available,
                           int8_t *features, size_t *samples_read);
-  void process_features_(const int8_t *features);
+  /// ``time_us``: when the newest sample behind the features was captured.
+  void process_features_(const int8_t *features, int64_t time_us);
   void queue_detection_(uint8_t index, const ModelStream &stream);
+
+  // Playback rejection (set_playback_rejection).
+  static constexpr size_t PLAYBACK_BLOCK_SAMPLES = 160;  // 10 ms
+  struct PlaybackBlock {
+    int16_t samples[PLAYBACK_BLOCK_SAMPLES];
+    int64_t end_us;  // when its last sample left the speaker
+    uint32_t sequence;
+  };
+  /// Main loop: runs the playback's "stop" only while the microphone's does.
+  void update_playback_();
+  /// On the playback microphone's task: 10 ms blocks, timed, for the inference task.
+  void receive_playback_(const microphone::AudioCapture &capture);
+  /// Inference task, models_lock_ held: the playback's "stop" over what has
+  /// arrived, up to ``mic_us``. It never waits for more.
+  void process_playback_(WakeModel &stop, int64_t mic_us);
+
+  microphone::MicrophoneSource *playback_source_{nullptr};
+  int64_t playback_window_us_{0};
+  QueueHandle_t playback_queue_{nullptr};
+  struct FrontendState playback_frontend_ {};
+  bool playback_frontend_ready_{false};
+  // Written only by receive_playback_.
+  PlaybackBlock playback_block_{};
+  size_t playback_fill_{0};
+  int64_t playback_next_us_{0};
+  uint16_t playback_silent_blocks_{0};
+  // Main loop, under models_lock_.
+  bool playback_active_{false};
+  // Inference task, under models_lock_.
+  PlaybackBlock playback_work_{};
+  uint32_t playback_next_sequence_{0};
+  /// The latest stretch where the playback's "stop" was over its cutoff.
+  bool playback_above_{false};
+  bool playback_matched_{false};
+  int64_t playback_match_start_us_{0};
+  int64_t playback_match_end_us_{0};
+  /// The microphone's "stop" was the playback's: ignored until it falls below its cutoff.
+  bool ignoring_stop_{false};
+  // For the report when the playback stops running.
+  uint32_t playback_blocks_{0};
+  int64_t playback_busy_us_{0};
+  uint16_t playback_matches_{0};
+  uint16_t playback_rejections_{0};
+  /// The wake microphone's timeline (with playback rejection only): when the
+  /// newest sample written to main_.ring was captured.
+  Mutex capture_lock_;
+  int64_t mic_end_us_{0};
 
   /// What the inference task queues for the main loop: the model by slot, and
   /// its probabilities then (``Detection``).
