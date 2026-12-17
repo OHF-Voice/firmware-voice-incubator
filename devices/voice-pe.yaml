@@ -76,9 +76,9 @@ substitutions:
   jack_connected_sound_file: https://github.com/esphome/home-assistant-voice-pe/raw/26.9.0/sounds/jack_connected.flac
   jack_disconnected_sound_file: https://github.com/esphome/home-assistant-voice-pe/raw/26.9.0/sounds/jack_disconnected.flac
   # The XMOS firmware voice_kit installs (see voice_kit below).
-  xmos_firmware_url: https://github.com/OHF-Voice/firmware-voice-incubator/releases/download/xmos-1.3.121/ffva_v1.3.121_upgrade.bin
-  xmos_firmware_version: "1.3.121"
-  xmos_firmware_md5: 9f863cecbacf8e009223a62c407e3acc
+  xmos_firmware_url: https://github.com/esphome/voice-kit-xmos-firmware/releases/download/v1.4.1/ffva_v1.4.1_upgrade.bin
+  xmos_firmware_version: "1.4.1"
+  xmos_firmware_md5: 059443e90a7c56f3ee2281c95cc68d9a
 
 esphome:
   name: ${name}
@@ -568,10 +568,11 @@ voice_kit:
   # after the XMOS taps it: the echo canceller no longer starts over at every
   # volume change, when the satellite's own "stop" could end what it says.
   audio_dac: aic3204_dac
-  # 1.3.1 with two fixes not yet in a release, built together as 1.3.121:
-  # the AEC reference gain above (esphome/voice-kit-xmos-firmware#13), and the
-  # AGC held while the speaker plays and on loud sounds that aren't voice, so
-  # neither leaves the call's channel turned down (#14).
+  # 1.4.1 has the AEC reference gain above (esphome/voice-kit-xmos-firmware#13)
+  # and the AGC held while the speaker plays and on loud sounds that aren't
+  # voice, so neither leaves the call's channel turned down (#14). It also no
+  # longer writes the flash's status registers at each start, where a power
+  # cut could leave the XMOS unable to boot (#15).
   firmware:
     url: ${xmos_firmware_url}
     version: ${xmos_firmware_version}
