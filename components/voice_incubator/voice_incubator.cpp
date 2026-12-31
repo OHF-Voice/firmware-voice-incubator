@@ -105,7 +105,8 @@ void VoiceIncubator::setup() {
   this->speaker_->set_volume(this->volume_);
 
   // Runs on the microphone's task, not the main loop.
-  this->mic_source_->add_data_callback([this](const std::vector<uint8_t> &data) {
+  this->mic_source_->add_data_callback([this](const microphone::AudioCapture &capture) {
+    const auto data = capture.data;
     if (this->mic_ring_ == nullptr || data.empty()) {
       return;
     }
@@ -130,7 +131,8 @@ void VoiceIncubator::setup() {
   }
 
   if (this->aec_source_ != nullptr) {
-    this->aec_source_->add_data_callback([this](const std::vector<uint8_t> &data) {
+    this->aec_source_->add_data_callback([this](const microphone::AudioCapture &capture) {
+      const auto data = capture.data;
       if (this->aec_ring_ == nullptr || data.empty()) {
         return;
       }
